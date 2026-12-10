@@ -30,6 +30,7 @@ RELAY_PINS = [2, 3, 4, 5]
 # All 4 relays are active LOW
 BUTTON_PIN = 9
 RTC_ADDRESS = 0x68
+OLED_ADDRESS = 0x3C
 
 # =====================================================
 # INITIALIZE RELAYS FIRST - ALL OFF
@@ -74,6 +75,23 @@ print("I2C devices:", [hex(x) for x in devices])
 rtc_available = RTC_ADDRESS in devices
 if not rtc_available:
     print("ERROR: DS3231 not detected. Relay manual operation remains available.")
+
+oled = None
+if OLED_ADDRESS in devices:
+    try:
+        from ssd1306 import SSD1306_I2C
+        oled = SSD1306_I2C(128, 64, i2c, addr=OLED_ADDRESS)
+        oled.fill(0)
+        oled.text("CARDION HOSPITAL", 0, 0)
+        oled.hline(0, 10, 128, 1)
+        oled.text("Starting...", 0, 28)
+        oled.show()
+        print("OLED 128x64 initialized.")
+    except Exception as exc:
+        print("OLED init error:", exc)
+        oled = None
+else:
+    print("OLED not detected on I2C; continuing without display.")
 
 
 def dec_to_bcd(value):
@@ -216,6 +234,10 @@ def network_worker():
 
             if connection_attempt_started:
                 connection_attempt_started = False
+                try:
+                    wlan.config(pm=0xa11140)
+                except Exception:
+                    pass
                 print("Wi-Fi connected! Network details:", wlan.ifconfig())
 
             now = time.ticks_ms()
@@ -250,6 +272,10 @@ def network_worker():
             print("Network worker error:", exc)
             if connection_attempt_started:
                 connection_attempt_started = False
+                try:
+                    wlan.config(pm=0xa11140)
+                except Exception:
+                    pass
                 print("Wi-Fi connected! Network details:", wlan.ifconfig())
             else:
                 connection_attempt_started = False
@@ -279,6 +305,15 @@ def update_rtc_from_ntp():
 # =====================================================
 
 schedule = []
+schedule_version = "-"
+
+
+def read_schedule_version():
+    try:
+        with open("schedule.version", "r") as f:
+            return f.read().strip() or "-"
+    except Exception:
+        return "-"
 
 
 def parse_schedule_text(csv_text):
@@ -323,6 +358,7 @@ def parse_schedule_text(csv_text):
 
 def load_schedule():
     global schedule
+    global schedule_version
 
     try:
         with open(SCHEDULE_FILE, "r") as file:
@@ -330,6 +366,7 @@ def load_schedule():
 
         new_schedule = parse_schedule_text(csv_text)
         schedule = new_schedule
+        schedule_version = read_schedule_version()
 
         print("Loaded schedule entries:", len(schedule))
         for item in schedule:
@@ -486,6 +523,57 @@ last_button_change = time.ticks_ms()
 DEBOUNCE_MS = 40
 last_rtc_check = time.ticks_ms()
 last_display = time.ticks_ms()
+last_oled_update = 0
+last_rtc_data = None
+oled_dirty = True
+
+if rtc_available:
+    try:
+        last_rtc_data = read_rtc()
+    except Exception:
+        pass
+
+
+def update_oled(now_ms):
+    global oled
+    if oled is None:
+        return
+    try:
+        oled.fill(0)
+        oled.text("CARDION HOSPITAL", 0, 0)
+        oled.hline(0, 10, 128, 1)
+
+        if last_rtc_data is not None:
+            y, m, d, wd, h, mi, s = last_rtc_data
+            oled.text("{:02d}-{:02d}-{:04d} {}".format(
+                d, m, y, DAYS.get(wd, "   ")[:3]
+            ), 0, 14)
+            oled.text("Time: {:02d}:{:02d}:{:02d}".format(h, mi, s), 0, 24)
+        else:
+            oled.text("RTC: Not Found", 0, 14)
+            oled.text("Time: --:--:--", 0, 24)
+
+        if cycle_active:
+            rem_ms = active_duration_ms - time.ticks_diff(now_ms, relay_start_time)
+            rem_s = max(0, (rem_ms + 999) // 1000)
+            oled.text("RUN R1+R{} {}s".format(current_relay + 1, rem_s)[:16], 0, 36)
+        else:
+            oled.text("Relay: IDLE", 0, 36)
+
+        oled.text("Sched: {} active".format(len(schedule)), 0, 46)
+
+        if not wifi_configured:
+            wifi_line = "WiFi: OFF"
+        elif wlan.isconnected():
+            wifi_line = "WiFi: OK   v{}".format(schedule_version)
+        else:
+            wifi_line = "WiFi: --   v{}".format(schedule_version)
+        oled.text(wifi_line[:16], 0, 56)
+
+        oled.show()
+    except Exception as exc:
+        print("OLED update error:", exc)
+
 
 print("Controller started.")
 print("Waiting for GP9 button or weekly schedule...")
@@ -497,6 +585,7 @@ while True:
     if ntp_sync_pending:
         ntp_sync_pending = False
         update_rtc_from_ntp()
+        oled_dirty = True
 
     # Check for downloaded schedule CSV updates
     if pico_sync is not None:
@@ -504,6 +593,7 @@ while True:
             if pico_sync.take_schedule_update():
                 if load_schedule():
                     print("New server schedule is now active.")
+                    oled_dirty = True
         except Exception as exc:
             print("Schedule update notification error:", exc)
 
@@ -511,8 +601,8 @@ while True:
     if rtc_available and time.ticks_diff(now, last_rtc_check) >= 500:
         last_rtc_check = now
         try:
-            rtc_data = read_rtc()
-            check_schedule(rtc_data)
+            last_rtc_data = read_rtc()
+            check_schedule(last_rtc_data)
         except Exception as exc:
             print("RTC/scheduler error:", exc)
 
@@ -535,14 +625,26 @@ while True:
 
             if stable_button_state == 0:
                 if not cycle_active and not scheduled_queue:
-                    start_sequence(MANUAL_RELAY_SECONDS, "Manual")
+                    if start_sequence(MANUAL_RELAY_SECONDS, "Manual"):
+                        oled_dirty = True
                 else:
                     print("Controller busy. Button request ignored.")
 
+    prev_cycle = cycle_active
+    prev_relay = current_relay
     process_sequence()
+    if cycle_active != prev_cycle or current_relay != prev_relay:
+        oled_dirty = True
 
     if not cycle_active and scheduled_queue:
         duration = scheduled_queue.pop(0)
-        start_sequence(duration, "Scheduled")
+        if start_sequence(duration, "Scheduled"):
+            oled_dirty = True
+
+    # Refresh OLED once per second or immediately on state change
+    if oled is not None and (oled_dirty or time.ticks_diff(now, last_oled_update) >= 1000):
+        last_oled_update = now
+        oled_dirty = False
+        update_oled(now)
 
     time.sleep_ms(5)
