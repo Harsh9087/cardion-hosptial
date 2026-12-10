@@ -63,6 +63,17 @@ def _parse_url(url):
     return host, port, path
 
 
+def _extract_content_length(header_bytes):
+    for line in header_bytes.split(b"\r\n"):
+        lower = line.lower()
+        if lower.startswith(b"content-length:"):
+            try:
+                return int(line.split(b":", 1)[1].strip())
+            except ValueError:
+                return None
+    return None
+
+
 def _http_request_once(method, url, payload=None):
     """Single HTTP/1.0 request using native sockets."""
     gc.collect()
@@ -72,10 +83,12 @@ def _http_request_once(method, url, payload=None):
     ai = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
     s = socket.socket(ai[0][0], ai[0][1], ai[0][2])
     s.settimeout(15)
+    stage = "connect"
     try:
         print("Sync: {} {}:{} {}".format(method, host, port, path))
         s.connect(ai[0][-1])
 
+        stage = "send"
         headers = [
             "{} {} HTTP/1.0".format(method, path),
             "Host: {}:{}".format(host, port),
@@ -93,14 +106,24 @@ def _http_request_once(method, url, payload=None):
 
         s.sendall(request_data.encode("utf-8"))
 
-        chunks = []
+        stage = "recv"
+        raw_bytes = bytearray()
+        content_length = None
+        header_end = -1
         while True:
             chunk = s.recv(1024)
             if not chunk:
                 break
-            chunks.append(chunk)
+            raw_bytes.extend(chunk)
+            if header_end < 0:
+                header_end = raw_bytes.find(b"\r\n\r\n")
+                if header_end >= 0:
+                    content_length = _extract_content_length(bytes(raw_bytes[:header_end]))
+            if header_end >= 0 and content_length is not None:
+                if len(raw_bytes) >= header_end + 4 + content_length:
+                    break
 
-        raw = b"".join(chunks).decode("utf-8", "ignore")
+        raw = bytes(raw_bytes).decode("utf-8", "ignore")
         if not raw:
             raise Exception("Empty response from server")
 
@@ -115,6 +138,8 @@ def _http_request_once(method, url, payload=None):
             raise Exception("HTTP status {}: {}".format(status_code, body_part[:80]))
 
         return body_part
+    except Exception as exc:
+        raise Exception("{}: {}".format(stage, exc))
     finally:
         try:
             s.close()

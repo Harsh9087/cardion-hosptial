@@ -209,6 +209,12 @@ def network_worker():
     last_ntp_sync = None
     last_schedule_sync = None
     connection_attempt_started = False
+    sync_failures = 0
+
+    try:
+        wlan.config(pm=getattr(network.WLAN, "PM_NONE", 0xa11140))
+    except Exception:
+        pass
 
     while True:
         try:
@@ -260,11 +266,31 @@ def network_worker():
                     or time.ticks_diff(now, last_schedule_sync) >= (SYNC_INTERVAL * 1000)
                 )
                 if schedule_due:
-                    last_schedule_sync = time.ticks_ms()
                     try:
                         pico_sync.sync_once(wlan)
+                        sync_failures = 0
+                        last_schedule_sync = time.ticks_ms()
                     except Exception as exc:
+                        sync_failures += 1
+                        last_schedule_sync = time.ticks_ms()
                         print("Schedule sync error:", exc)
+                        if sync_failures >= 2:
+                            print("Resetting Wi-Fi after repeated sync errors...")
+                            sync_failures = 0
+                            try:
+                                wlan.disconnect()
+                            except Exception:
+                                pass
+                            try:
+                                wlan.active(False)
+                                time.sleep(2)
+                                wlan.active(True)
+                                wlan.config(pm=getattr(network.WLAN, "PM_NONE", 0xa11140))
+                            except Exception:
+                                pass
+                            connection_attempt_started = False
+                            last_schedule_sync = None
+                            continue
 
             time.sleep(2)
 
