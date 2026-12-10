@@ -7,6 +7,7 @@ import time
 import network
 import _thread
 import os
+import gc
 
 try:
     import usocket as socket
@@ -62,8 +63,9 @@ def _parse_url(url):
     return host, port, path
 
 
-def _http_request(method, url, payload=None):
-    """Robust, dependency-free HTTP/1.0 client using native sockets."""
+def _http_request_once(method, url, payload=None):
+    """Single HTTP/1.0 request using native sockets."""
+    gc.collect()
     host, port, path = _parse_url(url)
     body = json.dumps(payload) if payload is not None else None
 
@@ -71,7 +73,7 @@ def _http_request(method, url, payload=None):
     s = socket.socket(ai[0][0], ai[0][1], ai[0][2])
     s.settimeout(15)
     try:
-        print("Sync: Connecting to {}:{}...".format(host, port))
+        print("Sync: {} {}:{} {}".format(method, host, port, path))
         s.connect(ai[0][-1])
 
         headers = [
@@ -114,7 +116,24 @@ def _http_request(method, url, payload=None):
 
         return body_part
     finally:
-        s.close()
+        try:
+            s.close()
+        except Exception:
+            pass
+
+
+def _http_request(method, url, payload=None, retries=2):
+    """HTTP/1.0 request with retry and socket cooldown for mobile hotspots."""
+    last_exc = None
+    for attempt in range(retries):
+        try:
+            return _http_request_once(method, url, payload)
+        except Exception as exc:
+            last_exc = exc
+            if attempt + 1 < retries:
+                print("Sync retry ({}) after error: {}".format(attempt + 1, exc))
+                time.sleep(2)
+    raise last_exc
 
 
 def _read_local_version():
@@ -228,6 +247,7 @@ def sync_once(wlan):
     local_version = _read_local_version()
 
     if server_version != local_version or not _file_exists("schedule.csv"):
+        time.sleep(1)
         csv_text = _http_request("GET", API_BASE.rstrip('/') + "/device/schedule.csv")
         _replace_schedule(csv_text)
         _write_local_version(server_version)
@@ -235,6 +255,7 @@ def sync_once(wlan):
             _schedule_update_pending = True
         print("Schedule updated from server. Version:", server_version)
 
+    time.sleep(1)
     _http_request("POST", API_BASE.rstrip('/') + "/device/heartbeat/", {
         "device_id": DEVICE_ID,
         "version": server_version
