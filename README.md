@@ -3,7 +3,7 @@
 React dashboard + Django REST API + SQLite for a Raspberry Pi Pico W weekly relay scheduler. No Docker.
 
 ## Features
-- Weekly schedule CRUD (day, HH:MM, seconds per relay 1-6, enabled/disabled)
+- Weekly schedule CRUD (day, HH:MM, seconds per switching relay 2-4, enabled/disabled)
 - CSV endpoint for the Pico: `GET /api/device/schedule.csv`
 - Schedule version endpoint: `GET /api/device/version/`
 - Device heartbeat: `POST /api/device/heartbeat/`
@@ -16,7 +16,7 @@ React dashboard + Django REST API + SQLite for a Raspberry Pi Pico W weekly rela
 - Poll version every 60 seconds; download CSV only if version differs.
 - Keep the existing manual relay sequence in the Pico firmware. Both manual and scheduled triggers call the same sequence function.
 - Schedule time is Asia/Kolkata. CSV weekday names are Monday through Sunday.
-- `sec` means ON time for EACH relay 1–6; total sequence time is `6 * sec` seconds.
+- `sec` means ON time for EACH switching relay 2–4 (while Relay 1 stays ON as master); total sequence time is `3 * sec` seconds.
 
 ## Local development
 

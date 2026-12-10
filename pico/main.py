@@ -21,13 +21,13 @@ IST_OFFSET = 19800       # UTC + 5:30
 
 SCHEDULE_FILE = "schedule.csv"
 
-# Manual GP9 button: duration per relay (Relays 1-6)
+# Manual GP9 button: duration per relay (Relays 2-4)
 MANUAL_RELAY_SECONDS = 2
 
-# Relay GPIO pins: R1..R7
-RELAY_PINS = [2, 3, 4, 5, 6, 7, 8]
+# Relay GPIO pins: R1..R4 (Relay 1 = Master, Relays 2-4 = Sequential)
+RELAY_PINS = [2, 3, 4, 5]
 
-# Relays 1-6 are active LOW; Relay 7 is active HIGH
+# All 4 relays are active LOW
 BUTTON_PIN = 9
 RTC_ADDRESS = 0x68
 
@@ -37,22 +37,22 @@ RTC_ADDRESS = 0x68
 
 relays = []
 
-for index, gpio in enumerate(RELAY_PINS):
+for gpio in RELAY_PINS:
     relay = Pin(gpio, Pin.OUT)
-    relay.value(1 if index < 6 else 0)
+    relay.value(1)
     relays.append(relay)
 
 
 def relay_on(index):
-    relays[index].value(0 if index < 6 else 1)
+    relays[index].value(0)
 
 
 def relay_off(index):
-    relays[index].value(1 if index < 6 else 0)
+    relays[index].value(1)
 
 
 def all_relays_off():
-    for i in range(7):
+    for i in range(len(RELAY_PINS)):
         relay_off(i)
 
 
@@ -392,14 +392,14 @@ def start_sequence(duration_seconds, source):
 
     active_duration_ms = duration_seconds * 1000
 
-    relay_on(6)       # Master relay 7 ON
-    current_relay = 0
-    relay_on(0)       # Relay 1 ON
+    relay_on(0)       # Master relay 1 ON
+    current_relay = 1
+    relay_on(1)       # Relay 2 ON
 
     relay_start_time = time.ticks_ms()
     cycle_active = True
 
-    print("{} sequence started; each relay ON for {} seconds.".format(
+    print("{} sequence started; Relay 1 ON (master), Relays 2-4 ON for {} seconds each.".format(
         source, duration_seconds
     ))
     return True
@@ -419,12 +419,12 @@ def process_sequence():
         relay_off(current_relay)
         current_relay += 1
 
-        if current_relay < 6:
+        if current_relay < len(RELAY_PINS):
             relay_on(current_relay)
             relay_start_time = now
             print("Relay {} ON".format(current_relay + 1))
         else:
-            relay_off(6)
+            relay_off(0)
             all_relays_off()
             cycle_active = False
             print("Sequence completed. All relays OFF.")
