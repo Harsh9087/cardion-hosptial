@@ -9,12 +9,12 @@ from machine import Pin, I2C
 # CONFIGURATION - EDIT THESE VALUES
 # =====================================================
 
-WIFI_SSID = "PT SOLAR"
-WIFI_PASSWORD = "tcf@praful"
+WIFI_SSID = "YOUR_WIFI_NAME"
+WIFI_PASSWORD = "YOUR_WIFI_PASSWORD"
 
-API_BASE_URL = "http://66.116.251.98:8012/api"
-DEVICE_API_KEY = "dev-device-key-67890"
-DEVICE_ID = "pico-w-01"
+API_BASE_URL = "http://66.116.251.98:8013/api"
+DEVICE_API_KEY = "REPLACE_WITH_CARDION_DEVICE_KEY"
+DEVICE_ID = "pico-w-cardion-01"
 
 SYNC_INTERVAL = 60       # Check server every 60 seconds
 IST_OFFSET = 19800       # UTC + 5:30

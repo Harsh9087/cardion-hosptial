@@ -1,12 +1,12 @@
 services:
-  relay-scheduler:
+  cardion-hospital:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: relay-scheduler
+    container_name: cardion-hospital
     restart: unless-stopped
     ports:
-      - "8012:8012"
+      - "8013:8012"
     env_file:
       - ./backend/.env
     environment:

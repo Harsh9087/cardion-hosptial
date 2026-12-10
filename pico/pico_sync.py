@@ -19,11 +19,11 @@ except ImportError:
     import json
 
 # Configuration defaults (configured dynamically by main.py)
-WIFI_SSID = "PT SOLAR"
-WIFI_PASSWORD = "tcf@praful"
-API_BASE = "http://66.116.251.98:8012/api"
-DEVICE_API_KEY = "dev-device-key-67890"
-DEVICE_ID = "pico-w-01"
+WIFI_SSID = "YOUR_WIFI_NAME"
+WIFI_PASSWORD = "YOUR_WIFI_PASSWORD"
+API_BASE = "http://66.116.251.98:8013/api"
+DEVICE_API_KEY = "REPLACE_WITH_CARDION_DEVICE_KEY"
+DEVICE_ID = "pico-w-cardion-01"
 POLL_SECONDS = 60
 
 _schedule_update_pending = False
